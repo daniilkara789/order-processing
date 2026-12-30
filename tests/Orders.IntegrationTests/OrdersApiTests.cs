@@ -10,6 +10,12 @@ using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Messaging.Contracts.Inventory;
+using Messaging.Contracts.Payments;
+using Messaging.Inbox;
+using Messaging.Outbox;
+
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
 using Orders.Application.Abstractions;
@@ -17,6 +23,9 @@ using Orders.Application.Contracts;
 using Orders.Application.Exceptions;
 using Orders.Domain.Entities;
 using Orders.Domain.Enums;
+using Orders.Infrastructure.Persistence;
+
+using TestSupport;
 
 using Xunit;
 
@@ -25,6 +34,10 @@ namespace Orders.IntegrationTests
     public class OrdersApiTests : IClassFixture<OrdersApiFactory>
     {
         private const string ORDERS_URL = "/api/orders";
+        private const string RESERVE_STOCK = "inventory.reserve-stock";
+        private const string RELEASE_STOCK = "inventory.release-stock";
+        private const string PROCESS_PAYMENT = "payments.process-payment";
+        private const string CANCEL_PAYMENT = "payments.cancel-payment";
 
         private static readonly Guid _keyboardId = new Guid("0197a000-0000-7000-8000-000000000001");
         private static readonly Guid _mouseId = new Guid("0197a000-0000-7000-8000-000000000002");
@@ -99,16 +112,76 @@ namespace Orders.IntegrationTests
         {
             OrderResponse order = await CreateOrderAsync(Guid.NewGuid());
 
-            Assert.Equal(OrderStatus.Confirmed, (await ReadAsync<OrderResponse>(await PostActionAsync(order.Id, "confirm"))).Status);
+            Assert.Equal(HttpStatusCode.Conflict, (await PostActionAsync(order.Id, "ship")).StatusCode);
+            await ProcessAsync(new StockReserved { OrderId = order.Id });
+            Assert.Equal(OrderStatus.Pending, (await GetOrderAsync(order.Id)).Status);
+            await ProcessAsync(new PaymentSucceeded { OrderId = order.Id });
+            Assert.Equal(OrderStatus.Confirmed, (await GetOrderAsync(order.Id)).Status);
+            Assert.Equal(new[] { RESERVE_STOCK, PROCESS_PAYMENT }, await GetSentMessagesAsync(order.Id));
+
             Assert.Equal(OrderStatus.Shipped, (await ReadAsync<OrderResponse>(await PostActionAsync(order.Id, "ship"))).Status);
             Assert.Equal(HttpStatusCode.Conflict, (await PostActionAsync(order.Id, "cancel")).StatusCode);
             Assert.Equal(OrderStatus.Completed, (await ReadAsync<OrderResponse>(await PostActionAsync(order.Id, "complete"))).Status);
         }
 
         [Fact]
+        public async Task StockReservationFailed_CancelsOrderWithReason()
+        {
+            OrderResponse order = await CreateOrderAsync(Guid.NewGuid());
+
+            await ProcessAsync(new StockReservationFailed { OrderId = order.Id, Reason = "No stock." });
+
+            OrderResponse cancelled = await GetOrderAsync(order.Id);
+            Assert.Equal(OrderStatus.Cancelled, cancelled.Status);
+            Assert.Equal("No stock.", cancelled.CancellationReason);
+            Assert.Equal(new[] { RESERVE_STOCK }, await GetSentMessagesAsync(order.Id));
+        }
+
+        [Fact]
+        public async Task PaymentFailed_CancelsOrderAndReleasesStock()
+        {
+            OrderResponse order = await CreateOrderAsync(Guid.NewGuid());
+
+            await ProcessAsync(new StockReserved { OrderId = order.Id });
+            await ProcessAsync(new PaymentFailed { OrderId = order.Id, Reason = "Declined." });
+
+            OrderResponse cancelled = await GetOrderAsync(order.Id);
+            Assert.Equal(OrderStatus.Cancelled, cancelled.Status);
+            Assert.Equal("Declined.", cancelled.CancellationReason);
+            Assert.Equal(new[] { RESERVE_STOCK, PROCESS_PAYMENT, RELEASE_STOCK }, await GetSentMessagesAsync(order.Id));
+        }
+
+        [Fact]
+        public async Task Cancel_WhileStockIsReserved_IgnoresLateReservation()
+        {
+            OrderResponse order = await CreateOrderAsync(Guid.NewGuid());
+
+            await ReadAsync<OrderResponse>(await PostActionAsync(order.Id, "cancel"));
+            await ProcessAsync(new StockReserved { OrderId = order.Id });
+
+            Assert.Equal(OrderStatus.Cancelled, (await GetOrderAsync(order.Id)).Status);
+            Assert.Equal(new[] { RESERVE_STOCK, RELEASE_STOCK }, await GetSentMessagesAsync(order.Id));
+        }
+
+        [Fact]
+        public async Task Cancel_WhilePaymentIsProcessed_CancelsPaymentAndIgnoresLateSuccess()
+        {
+            OrderResponse order = await CreateOrderAsync(Guid.NewGuid());
+
+            await ProcessAsync(new StockReserved { OrderId = order.Id });
+            await ReadAsync<OrderResponse>(await PostActionAsync(order.Id, "cancel"));
+            await ProcessAsync(new PaymentSucceeded { OrderId = order.Id });
+
+            Assert.Equal(OrderStatus.Cancelled, (await GetOrderAsync(order.Id)).Status);
+            Assert.Equal(
+                new[] { RESERVE_STOCK, PROCESS_PAYMENT, RELEASE_STOCK, CANCEL_PAYMENT },
+                await GetSentMessagesAsync(order.Id));
+        }
+
+        [Fact]
         public async Task ChangeStatus_OfUnknownOrder_ReturnsNotFound()
         {
-            HttpResponseMessage response = await PostActionAsync(Guid.NewGuid(), "confirm");
+            HttpResponseMessage response = await PostActionAsync(Guid.NewGuid(), "ship");
 
             Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
         }
@@ -159,7 +232,7 @@ namespace Orders.IntegrationTests
             Order? second = await secondScope.ServiceProvider.GetRequiredService<IOrderRepository>().GetByIdAsync(created.Id, cancellationToken);
 
             first!.Confirm(DateTimeOffset.UtcNow);
-            second!.Cancel(DateTimeOffset.UtcNow);
+            second!.Cancel("Test reason.", DateTimeOffset.UtcNow);
             await firstScope.ServiceProvider.GetRequiredService<IUnitOfWork>().SaveChangesAsync(cancellationToken);
 
             await Assert.ThrowsAsync<ConcurrencyConflictException>(
@@ -197,6 +270,32 @@ namespace Orders.IntegrationTests
         private Task<HttpResponseMessage> PostActionAsync(Guid orderId, string action)
         {
             return _client.PostAsync($"{ORDERS_URL}/{orderId}/{action}", null, TestContext.Current.CancellationToken);
+        }
+
+        private async Task<OrderResponse> GetOrderAsync(Guid orderId)
+        {
+            return await ReadAsync<OrderResponse>(
+                await _client.GetAsync($"{ORDERS_URL}/{orderId}", TestContext.Current.CancellationToken));
+        }
+
+        private Task ProcessAsync<TMessage>(TMessage message)
+            where TMessage : class
+        {
+            return _factory.Services.GetRequiredService<IMessageProcessor>()
+                .ProcessAsync(TestMessage.Create(message), TestContext.Current.CancellationToken);
+        }
+
+        private async Task<List<string>> GetSentMessagesAsync(Guid orderId)
+        {
+            await using AsyncServiceScope scope = _factory.Services.CreateAsyncScope();
+            OrdersDbContext dbContext = scope.ServiceProvider.GetRequiredService<OrdersDbContext>();
+            string orderIdText = orderId.ToString();
+
+            return await dbContext.Set<OutboxMessage>()
+                .Where(message => message.Payload.Contains(orderIdText))
+                .OrderBy(message => message.Id)
+                .Select(message => message.Name)
+                .ToListAsync(TestContext.Current.CancellationToken);
         }
 
         private async Task<PagedResponse<OrderSummaryResponse>> GetPageAsync(string query)

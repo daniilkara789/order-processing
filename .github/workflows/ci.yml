@@ -1,0 +1,36 @@
+name: CI
+
+on:
+  push:
+    branches: [main, part-2]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          global-json-file: global.json
+      - run: dotnet build OrderProcessing.sln
+      # The integration tests start PostgreSQL and RabbitMQ in containers
+      - run: dotnet test --solution OrderProcessing.sln --no-build
+
+  compose:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - run: docker compose up --build --detach
+      - run: bash tests/smoke-test.sh
+      - if: failure()
+        run: docker compose logs --no-color --tail 200

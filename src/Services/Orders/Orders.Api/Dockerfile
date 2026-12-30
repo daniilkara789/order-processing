@@ -2,6 +2,9 @@ FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
 WORKDIR /source
 
 COPY global.json Directory.Build.props Directory.Packages.props .editorconfig ./
+COPY src/BuildingBlocks/Messaging.Abstractions/*.csproj src/BuildingBlocks/Messaging.Abstractions/
+COPY src/BuildingBlocks/Messaging.Contracts/*.csproj src/BuildingBlocks/Messaging.Contracts/
+COPY src/BuildingBlocks/Messaging/*.csproj src/BuildingBlocks/Messaging/
 COPY src/Services/Orders/Orders.Domain/*.csproj src/Services/Orders/Orders.Domain/
 COPY src/Services/Orders/Orders.Application/*.csproj src/Services/Orders/Orders.Application/
 COPY src/Services/Orders/Orders.Infrastructure/*.csproj src/Services/Orders/Orders.Infrastructure/

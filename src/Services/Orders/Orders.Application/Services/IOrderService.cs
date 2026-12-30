@@ -14,8 +14,6 @@ namespace Orders.Application.Services
 
         public Task<PagedResponse<OrderSummaryResponse>> GetPageAsync(OrderListRequest request, CancellationToken cancellationToken);
 
-        public Task<OrderResponse> ConfirmAsync(Guid id, CancellationToken cancellationToken);
-
         public Task<OrderResponse> ShipAsync(Guid id, CancellationToken cancellationToken);
 
         public Task<OrderResponse> CompleteAsync(Guid id, CancellationToken cancellationToken);

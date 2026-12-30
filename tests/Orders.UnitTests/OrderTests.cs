@@ -11,6 +11,8 @@ namespace Orders.UnitTests
 {
     public class OrderTests
     {
+        private const string REASON = "Test reason.";
+
         private static readonly DateTimeOffset _createdAt = new DateTimeOffset(2026, 1, 10, 12, 0, 0, TimeSpan.Zero);
         private static readonly DateTimeOffset _changedAt = _createdAt.AddHours(1);
 
@@ -90,6 +92,7 @@ namespace Orders.UnitTests
 
                 Assert.Equal(to, order.Status);
                 Assert.Equal(_changedAt, order.UpdatedAt);
+                Assert.Equal(to == OrderStatus.Cancelled ? REASON : null, order.CancellationReason);
             }
             else
             {
@@ -105,7 +108,7 @@ namespace Orders.UnitTests
 
             if (status == OrderStatus.Cancelled)
             {
-                order.Cancel(_createdAt);
+                order.Cancel(REASON, _createdAt);
 
                 return order;
             }
@@ -132,7 +135,7 @@ namespace Orders.UnitTests
                     order.Complete(_changedAt);
                     break;
                 case OrderStatus.Cancelled:
-                    order.Cancel(_changedAt);
+                    order.Cancel(REASON, _changedAt);
                     break;
                 default:
                     throw new ArgumentOutOfRangeException(nameof(status));

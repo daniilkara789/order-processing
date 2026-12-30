@@ -12,11 +12,14 @@ namespace Orders.Domain.Entities
     /// </summary>
     public class Order
     {
+        public const int MAX_REASON_LENGTH = 500;
+
         private readonly List<OrderItem> _items = new List<OrderItem>();
 
         public Guid Id { get; private set; }
         public Guid CustomerId { get; private set; }
         public OrderStatus Status { get; private set; }
+        public string? CancellationReason { get; private set; }
         public decimal TotalAmount { get; private set; }
         public DateTimeOffset CreatedAt { get; private set; }
         public DateTimeOffset UpdatedAt { get; private set; }
@@ -84,10 +87,14 @@ namespace Orders.Domain.Entities
         /// <summary>
         /// Cancels the order. A shipped order can not be cancelled
         /// </summary>
+        /// <param name="reason">Shown to the customer</param>
         /// <param name="changedAt">Cancellation time in UTC</param>
-        public void Cancel(DateTimeOffset changedAt)
+        public void Cancel(string reason, DateTimeOffset changedAt)
         {
+            ArgumentException.ThrowIfNullOrWhiteSpace(reason);
+
             ChangeStatus(OrderStatus.Cancelled, changedAt, OrderStatus.Pending, OrderStatus.Confirmed);
+            CancellationReason = reason.Length > MAX_REASON_LENGTH ? reason.Substring(0, MAX_REASON_LENGTH) : reason;
         }
 
         private void ChangeStatus(OrderStatus newStatus, DateTimeOffset changedAt, params OrderStatus[] allowedStatuses)

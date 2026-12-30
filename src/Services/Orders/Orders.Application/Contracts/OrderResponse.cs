@@ -12,6 +12,7 @@ namespace Orders.Application.Contracts
         public required Guid Id { get; init; }
         public required Guid CustomerId { get; init; }
         public required OrderStatus Status { get; init; }
+        public required string? CancellationReason { get; init; }
         public required decimal TotalAmount { get; init; }
         public required DateTimeOffset CreatedAt { get; init; }
         public required DateTimeOffset UpdatedAt { get; init; }
@@ -24,6 +25,7 @@ namespace Orders.Application.Contracts
                 Id = order.Id,
                 CustomerId = order.CustomerId,
                 Status = order.Status,
+                CancellationReason = order.CancellationReason,
                 TotalAmount = order.TotalAmount,
                 CreatedAt = order.CreatedAt,
                 UpdatedAt = order.UpdatedAt,

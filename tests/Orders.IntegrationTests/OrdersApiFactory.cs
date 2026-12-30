@@ -5,18 +5,18 @@ using Microsoft.AspNetCore.Mvc.Testing;
 
 using Orders.Api;
 
-using Testcontainers.PostgreSql;
+using TestSupport;
 
 using Xunit;
 
 namespace Orders.IntegrationTests
 {
     /// <summary>
-    /// Runs the real API against a real PostgreSQL started in a container
+    /// Runs the real API against a real PostgreSQL. RabbitMQ is unavailable, the tests pass the messages themselves
     /// </summary>
     public class OrdersApiFactory : WebApplicationFactory<Program>, IAsyncLifetime
     {
-        private readonly PostgreSqlContainer _database = new PostgreSqlBuilder("postgres:17-alpine").Build();
+        private readonly PostgresServer _database = new PostgresServer();
 
         public async ValueTask InitializeAsync()
         {
@@ -31,8 +31,9 @@ namespace Orders.IntegrationTests
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
         {
-            builder.UseSetting("ConnectionStrings:OrdersDb", _database.GetConnectionString());
-            builder.UseSetting("Database:ApplyMigrationsOnStartup", "true");
+            builder.UseSetting("ConnectionStrings:OrdersDb", _database.CreateConnectionString("orders"));
+            builder.UseSetting(ServiceFactorySettings.RABBIT_MQ_KEY, ServiceFactorySettings.UNAVAILABLE_RABBIT_MQ);
+            builder.UseSetting(ServiceFactorySettings.APPLY_MIGRATIONS_KEY, "true");
         }
     }
 }

@@ -52,15 +52,6 @@ namespace Orders.Api.Controllers
             return await _orderService.GetPageAsync(request, cancellationToken);
         }
 
-        [HttpPost("{id:guid}/confirm")]
-        [ProducesResponseType<OrderResponse>(StatusCodes.Status200OK)]
-        [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
-        [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
-        public async Task<ActionResult<OrderResponse>> ConfirmAsync(Guid id, CancellationToken cancellationToken)
-        {
-            return await _orderService.ConfirmAsync(id, cancellationToken);
-        }
-
         [HttpPost("{id:guid}/ship")]
         [ProducesResponseType<OrderResponse>(StatusCodes.Status200OK)]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]

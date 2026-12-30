@@ -17,6 +17,7 @@ namespace Orders.Infrastructure.Persistence.Configurations
             builder.HasKey(order => order.Id);
             builder.Property(order => order.Id).ValueGeneratedNever();
             builder.Property(order => order.Status).HasConversion<string>().HasMaxLength(MAX_STATUS_LENGTH);
+            builder.Property(order => order.CancellationReason).HasMaxLength(Order.MAX_REASON_LENGTH);
             builder.Property(order => order.TotalAmount).HasPrecision(18, 2);
 
             // Mapped to the PostgreSQL system column xmin and used for optimistic concurrency

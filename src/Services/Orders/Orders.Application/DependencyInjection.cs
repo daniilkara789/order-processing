@@ -4,6 +4,7 @@ using FluentValidation;
 
 using Microsoft.Extensions.DependencyInjection;
 
+using Orders.Application.Sagas;
 using Orders.Application.Services;
 
 namespace Orders.Application
@@ -15,6 +16,7 @@ namespace Orders.Application
             services.AddSingleton(TimeProvider.System);
             services.AddValidatorsFromAssembly(typeof(DependencyInjection).Assembly);
             services.AddScoped<IOrderService, OrderService>();
+            services.AddScoped<IOrderSagaCoordinator, OrderSagaCoordinator>();
 
             return services;
         }
