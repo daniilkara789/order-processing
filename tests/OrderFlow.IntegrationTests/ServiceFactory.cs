@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 using Microsoft.AspNetCore.Hosting;
@@ -12,10 +13,23 @@ namespace OrderFlow.IntegrationTests
         where TProgram : class
     {
         private readonly IReadOnlyDictionary<string, string> _settings;
+        private readonly Action<IWebHostBuilder>? _configure;
 
-        public ServiceFactory(IReadOnlyDictionary<string, string> settings)
+        public ServiceFactory(IReadOnlyDictionary<string, string> settings, Action<IWebHostBuilder>? configure = null)
         {
             _settings = settings;
+            _configure = configure;
+        }
+
+        /// <summary>
+        /// Starts the service on a free port, so the other services can call it. Returns its address
+        /// </summary>
+        public string Listen()
+        {
+            UseKestrel(0);
+            StartServer();
+
+            return ClientOptions.BaseAddress.ToString();
         }
 
         protected override void ConfigureWebHost(IWebHostBuilder builder)
@@ -24,6 +38,8 @@ namespace OrderFlow.IntegrationTests
             {
                 builder.UseSetting(setting.Key, setting.Value);
             }
+
+            _configure?.Invoke(builder);
         }
     }
 }

@@ -2,15 +2,19 @@ using System;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 
 using Orders.Application.Contracts;
 using Orders.Application.Services;
 
+using ServiceDefaults.Security;
+
 namespace Orders.Api.Controllers
 {
     [ApiController]
+    [ProducesResponseType<ProblemDetails>(StatusCodes.Status401Unauthorized)]
     [Route("api/orders")]
     public class OrdersController : ControllerBase
     {
@@ -53,7 +57,9 @@ namespace Orders.Api.Controllers
         }
 
         [HttpPost("{id:guid}/ship")]
+        [Authorize(Roles = Roles.ADMIN)]
         [ProducesResponseType<OrderResponse>(StatusCodes.Status200OK)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
         public async Task<ActionResult<OrderResponse>> ShipAsync(Guid id, CancellationToken cancellationToken)
@@ -62,7 +68,9 @@ namespace Orders.Api.Controllers
         }
 
         [HttpPost("{id:guid}/complete")]
+        [Authorize(Roles = Roles.ADMIN)]
         [ProducesResponseType<OrderResponse>(StatusCodes.Status200OK)]
+        [ProducesResponseType<ProblemDetails>(StatusCodes.Status403Forbidden)]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status409Conflict)]
         public async Task<ActionResult<OrderResponse>> CompleteAsync(Guid id, CancellationToken cancellationToken)

@@ -1,3 +1,4 @@
+using System;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -10,6 +11,15 @@ namespace Orders.Application.Abstractions
     /// </summary>
     public interface IOrderQueries
     {
-        public Task<PagedResponse<OrderSummaryResponse>> GetPageAsync(OrderListRequest request, CancellationToken cancellationToken);
+        /// <summary>
+        /// Returns one page of orders
+        /// </summary>
+        /// <param name="request">Filters and the page</param>
+        /// <param name="customerId">Owner of the orders, null for all orders. Replaces the customer from the request</param>
+        /// <param name="cancellationToken">Cancels the operation</param>
+        public Task<PagedResponse<OrderSummaryResponse>> GetPageAsync(
+            OrderListRequest request,
+            Guid? customerId,
+            CancellationToken cancellationToken);
     }
 }

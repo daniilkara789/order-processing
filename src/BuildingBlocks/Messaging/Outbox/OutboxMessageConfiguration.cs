@@ -14,6 +14,7 @@ namespace Messaging.Outbox
             builder.HasKey(message => message.Id);
             builder.Property(message => message.Id).ValueGeneratedOnAdd();
             builder.Property(message => message.Name).HasMaxLength(MAX_NAME_LENGTH);
+            builder.Property(message => message.TraceParent).HasMaxLength(OutboxMessage.TRACE_PARENT_LENGTH);
         }
     }
 }

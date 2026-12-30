@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Threading.Tasks;
 
 using Messaging.Inbox;
@@ -27,9 +29,11 @@ namespace OrderFlow.IntegrationTests
         private readonly string _connectionStringName;
         private ServiceFactory<TProgram>? _factory;
 
-        public IServiceProvider Services
+        public IServiceProvider Services { get { return Factory.Services; } }
+
+        private ServiceFactory<TProgram> Factory
         {
-            get { return (_factory ?? throw new InvalidOperationException("The service is not started.")).Services; }
+            get { return _factory ?? throw new InvalidOperationException("The service is not started."); }
         }
 
         protected SingleServiceFixture(string databaseName, string connectionStringName)
@@ -46,7 +50,7 @@ namespace OrderFlow.IntegrationTests
                 [$"ConnectionStrings:{_connectionStringName}"] = _database.CreateConnectionString(_databaseName),
                 [ServiceFactorySettings.RABBIT_MQ_KEY] = ServiceFactorySettings.UNAVAILABLE_RABBIT_MQ,
                 [ServiceFactorySettings.APPLY_MIGRATIONS_KEY] = "true"
-            });
+            }, TestTokens.Configure);
         }
 
         public async ValueTask DisposeAsync()
@@ -58,6 +62,22 @@ namespace OrderFlow.IntegrationTests
 
             await _database.DisposeAsync();
             GC.SuppressFinalize(this);
+        }
+
+        /// <summary>
+        /// Sends a GET request and returns the status of the answer
+        /// </summary>
+        /// <param name="url">Relative address</param>
+        /// <param name="accessToken">Token or null for a request without it</param>
+        public async Task<HttpStatusCode> GetStatusAsync(string url, string? accessToken)
+        {
+            using HttpClient client = Factory.CreateClient();
+            if (accessToken is not null)
+            {
+                client.Authorize(accessToken);
+            }
+
+            return (await client.GetAsync(url, TestContext.Current.CancellationToken)).StatusCode;
         }
 
         public Task ProcessAsync(IncomingMessage message)

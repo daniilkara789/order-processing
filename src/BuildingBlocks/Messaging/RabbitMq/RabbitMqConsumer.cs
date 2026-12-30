@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.Globalization;
 using System.Text;
 using System.Threading;
@@ -105,16 +106,24 @@ namespace Messaging.RabbitMq
 
         private async Task HandleAsync(IChannel channel, BasicDeliverEventArgs delivery, CancellationToken cancellationToken)
         {
+            using Activity? activity = MessagingTelemetry.Start(
+                "process",
+                ActivityKind.Consumer,
+                delivery.BasicProperties.Type ?? delivery.RoutingKey,
+                delivery.BasicProperties.MessageId,
+                GetTraceParent(delivery.BasicProperties));
             try
             {
                 await _processor.ProcessAsync(ReadMessage(delivery), cancellationToken);
             }
             catch (UnreadableMessageException exception)
             {
+                activity?.SetStatus(ActivityStatusCode.Error, exception.Message);
                 await MoveToErrorQueueAsync(channel, delivery, exception, cancellationToken);
             }
             catch (Exception exception) when (!cancellationToken.IsCancellationRequested)
             {
+                activity?.SetStatus(ActivityStatusCode.Error, exception.Message);
                 int attempt = GetFailedAttempts(delivery.BasicProperties) + 1;
                 if (attempt < _options.MaxAttempts)
                 {
@@ -174,6 +183,15 @@ namespace Messaging.RabbitMq
 
             // The type is used instead of the routing key, because the retry queue changes the key
             return new IncomingMessage(messageId, delivery.BasicProperties.Type ?? string.Empty, delivery.Body);
+        }
+
+        private static string? GetTraceParent(IReadOnlyBasicProperties properties)
+        {
+            return properties.Headers is not null
+                && properties.Headers.TryGetValue(MessagingTelemetry.TRACE_PARENT_HEADER, out object? value)
+                && value is byte[] bytes
+                    ? Encoding.UTF8.GetString(bytes)
+                    : null;
         }
 
         /// <summary>

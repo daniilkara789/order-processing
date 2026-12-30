@@ -19,7 +19,9 @@ namespace Orders.Application.Services
     public class OrderService : IOrderService
     {
         private const string CANCELLED_BY_CUSTOMER = "Cancelled by the customer.";
+        private const string CANCELLED_BY_ADMIN = "Cancelled by the administrator.";
 
+        private readonly ICurrentUser _currentUser;
         private readonly IOrderRepository _orderRepository;
         private readonly IProductRepository _productRepository;
         private readonly IOrderQueries _orderQueries;
@@ -31,6 +33,7 @@ namespace Orders.Application.Services
         private readonly ILogger<OrderService> _logger;
 
         public OrderService(
+            ICurrentUser currentUser,
             IOrderRepository orderRepository,
             IProductRepository productRepository,
             IOrderQueries orderQueries,
@@ -41,6 +44,7 @@ namespace Orders.Application.Services
             TimeProvider timeProvider,
             ILogger<OrderService> logger)
         {
+            _currentUser = currentUser;
             _orderRepository = orderRepository;
             _productRepository = productRepository;
             _orderQueries = orderQueries;
@@ -55,7 +59,7 @@ namespace Orders.Application.Services
         /// <summary>
         /// Creates an order. Prices are taken from the catalog, the client sends only products and quantities
         /// </summary>
-        /// <param name="request">Customer and the list of products</param>
+        /// <param name="request">List of products</param>
         /// <param name="cancellationToken">Cancels the operation</param>
         public async Task<OrderResponse> CreateAsync(CreateOrderRequest request, CancellationToken cancellationToken)
         {
@@ -77,7 +81,7 @@ namespace Orders.Application.Services
                 orderItems.Add(new OrderItem(product.Id, product.Name, product.Price, item.Quantity));
             }
 
-            Order order = Order.Create(request.CustomerId, orderItems, _timeProvider.GetUtcNow());
+            Order order = Order.Create(_currentUser.Id, orderItems, _timeProvider.GetUtcNow());
             _orderRepository.Add(order);
             _sagaCoordinator.Start(order);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
@@ -98,7 +102,9 @@ namespace Orders.Application.Services
         {
             await _listValidator.ValidateAndThrowAsync(request, cancellationToken);
 
-            return await _orderQueries.GetPageAsync(request, cancellationToken);
+            Guid? customerId = _currentUser.IsAdmin ? request.CustomerId : _currentUser.Id;
+
+            return await _orderQueries.GetPageAsync(request, customerId, cancellationToken);
         }
 
         public Task<OrderResponse> ShipAsync(Guid id, CancellationToken cancellationToken)
@@ -119,11 +125,12 @@ namespace Orders.Application.Services
         public async Task<OrderResponse> CancelAsync(Guid id, CancellationToken cancellationToken)
         {
             Order order = await GetOrderAsync(id, cancellationToken);
-            order.Cancel(CANCELLED_BY_CUSTOMER, _timeProvider.GetUtcNow());
+            string reason = order.CustomerId == _currentUser.Id ? CANCELLED_BY_CUSTOMER : CANCELLED_BY_ADMIN;
+            order.Cancel(reason, _timeProvider.GetUtcNow());
             await _sagaCoordinator.CancelAsync(order, cancellationToken);
             await _unitOfWork.SaveChangesAsync(cancellationToken);
 
-            _logger.LogInformation("Order {OrderId} cancelled by the customer", order.Id);
+            _logger.LogInformation("Order {OrderId} cancelled: {Reason}", order.Id, reason);
 
             return OrderResponse.FromEntity(order);
         }
@@ -146,7 +153,13 @@ namespace Orders.Application.Services
         {
             Order? order = await _orderRepository.GetByIdAsync(id, cancellationToken);
 
-            return order ?? throw new NotFoundException(nameof(Order), id);
+            // The same answer for a missing order and for someone else's order, so it is impossible to find out which ids exist
+            if (order is null || (!_currentUser.IsAdmin && order.CustomerId != _currentUser.Id))
+            {
+                throw new NotFoundException(nameof(Order), id);
+            }
+
+            return order;
         }
     }
 }

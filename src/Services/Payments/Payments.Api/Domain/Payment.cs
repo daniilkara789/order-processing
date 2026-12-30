@@ -10,30 +10,48 @@ namespace Payments.Api.Domain
         public const int MAX_REASON_LENGTH = 500;
 
         public Guid OrderId { get; private set; }
+
+        /// <summary>
+        /// Null if the order was cancelled before its payment: the cancellation does not tell the customer
+        /// </summary>
+        public Guid? CustomerId { get; private set; }
+
         public decimal Amount { get; private set; }
         public PaymentStatus Status { get; private set; }
         public string? DeclineReason { get; private set; }
         public DateTimeOffset UpdatedAt { get; private set; }
 
-        private Payment(Guid orderId, decimal amount, PaymentStatus status, string? declineReason, DateTimeOffset updatedAt)
+        private Payment(
+            Guid orderId,
+            Guid? customerId,
+            decimal amount,
+            PaymentStatus status,
+            string? declineReason,
+            DateTimeOffset updatedAt)
         {
             OrderId = orderId;
+            CustomerId = customerId;
             Amount = amount;
             Status = status;
             DeclineReason = declineReason;
             UpdatedAt = updatedAt;
         }
 
-        public static Payment CreateSucceeded(Guid orderId, decimal amount, DateTimeOffset createdAt)
+        public static Payment CreateSucceeded(Guid orderId, Guid customerId, decimal amount, DateTimeOffset createdAt)
         {
-            return new Payment(orderId, amount, PaymentStatus.Succeeded, null, createdAt);
+            return new Payment(orderId, customerId, amount, PaymentStatus.Succeeded, null, createdAt);
         }
 
-        public static Payment CreateDeclined(Guid orderId, decimal amount, string reason, DateTimeOffset createdAt)
+        public static Payment CreateDeclined(
+            Guid orderId,
+            Guid customerId,
+            decimal amount,
+            string reason,
+            DateTimeOffset createdAt)
         {
             string shortReason = reason.Length > MAX_REASON_LENGTH ? reason.Substring(0, MAX_REASON_LENGTH) : reason;
 
-            return new Payment(orderId, amount, PaymentStatus.Declined, shortReason, createdAt);
+            return new Payment(orderId, customerId, amount, PaymentStatus.Declined, shortReason, createdAt);
         }
 
         /// <summary>
@@ -43,7 +61,7 @@ namespace Payments.Api.Domain
         /// <param name="createdAt">Creation time in UTC</param>
         public static Payment CreateCancelled(Guid orderId, DateTimeOffset createdAt)
         {
-            return new Payment(orderId, 0, PaymentStatus.Cancelled, null, createdAt);
+            return new Payment(orderId, null, 0, PaymentStatus.Cancelled, null, createdAt);
         }
 
         public void Refund(DateTimeOffset changedAt)

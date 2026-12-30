@@ -1,84 +1,63 @@
+# For development only: the passwords here are not secrets.
+# The gateway is the only entry point. Databases, RabbitMQ, Redis and the dashboard are available only from this computer
 name: order-processing
 
+x-service-environment: &service-environment
+  ASPNETCORE_ENVIRONMENT: Development
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://dashboard:18889
+  Authentication__Authority: http://identity-api:8080
+
+x-database: &database
+  image: postgres:17-alpine
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+    interval: 5s
+    timeout: 3s
+    retries: 10
+
 services:
-  rabbitmq:
-    image: rabbitmq:4-management-alpine
-    # Without a fixed name the broker does not find its data after the container is created again
-    hostname: rabbitmq
+  gateway:
+    build:
+      context: .
+      dockerfile: src/Gateway/Gateway.Api/Dockerfile
     environment:
-      RABBITMQ_DEFAULT_USER: orders
-      RABBITMQ_DEFAULT_PASS: orders
+      ASPNETCORE_ENVIRONMENT: Development
+      OTEL_EXPORTER_OTLP_ENDPOINT: http://dashboard:18889
     ports:
-      - "5672:5672"
-      - "15672:15672"
-    volumes:
-      - rabbitmq-data:/var/lib/rabbitmq
-    healthcheck:
-      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
-      interval: 10s
-      timeout: 10s
-      retries: 10
-      start_period: 30s
+      - "5000:8080"
+    depends_on:
+      - identity-api
+      - orders-api
+      - inventory-api
+      - payments-api
 
-  orders-db:
-    image: postgres:17-alpine
+  # The services do not wait for RabbitMQ and Redis: they start without them and connect when they are ready
+  identity-api:
+    build:
+      context: .
+      dockerfile: src/Services/Identity/Identity.Api/Dockerfile
     environment:
-      POSTGRES_DB: orders
-      POSTGRES_USER: orders
-      POSTGRES_PASSWORD: orders
-    ports:
-      - "5433:5432"
+      <<: *service-environment
+      ConnectionStrings__IdentityDb: Host=identity-db;Port=5432;Database=identity;Username=identity;Password=identity
+      # Demo administrator, for development only
+      Admin__Email: admin@example.com
+      Admin__Password: admin-demo-password
     volumes:
-      - orders-db-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U orders -d orders"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
+      # The signing key is created at the first start and stays only here
+      - identity-keys:/app/keys
+    depends_on:
+      identity-db:
+        condition: service_healthy
 
-  inventory-db:
-    image: postgres:17-alpine
-    environment:
-      POSTGRES_DB: inventory
-      POSTGRES_USER: inventory
-      POSTGRES_PASSWORD: inventory
-    ports:
-      - "5434:5432"
-    volumes:
-      - inventory-db-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U inventory -d inventory"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-
-  payments-db:
-    image: postgres:17-alpine
-    environment:
-      POSTGRES_DB: payments
-      POSTGRES_USER: payments
-      POSTGRES_PASSWORD: payments
-    ports:
-      - "5435:5432"
-    volumes:
-      - payments-db-data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U payments -d payments"]
-      interval: 5s
-      timeout: 3s
-      retries: 10
-
-  # The services do not wait for RabbitMQ: they start without it and connect when it is ready
   orders-api:
     build:
       context: .
       dockerfile: src/Services/Orders/Orders.Api/Dockerfile
     environment:
-      ASPNETCORE_ENVIRONMENT: Development
+      <<: *service-environment
       ConnectionStrings__OrdersDb: Host=orders-db;Port=5432;Database=orders;Username=orders;Password=orders
       ConnectionStrings__RabbitMq: amqp://orders:orders@rabbitmq:5672
-    ports:
-      - "5100:8080"
+      ConnectionStrings__Redis: redis:6379
     depends_on:
       orders-db:
         condition: service_healthy
@@ -88,11 +67,9 @@ services:
       context: .
       dockerfile: src/Services/Inventory/Inventory.Api/Dockerfile
     environment:
-      ASPNETCORE_ENVIRONMENT: Development
+      <<: *service-environment
       ConnectionStrings__InventoryDb: Host=inventory-db;Port=5432;Database=inventory;Username=inventory;Password=inventory
       ConnectionStrings__RabbitMq: amqp://orders:orders@rabbitmq:5672
-    ports:
-      - "5200:8080"
     depends_on:
       inventory-db:
         condition: service_healthy
@@ -102,17 +79,95 @@ services:
       context: .
       dockerfile: src/Services/Payments/Payments.Api/Dockerfile
     environment:
-      ASPNETCORE_ENVIRONMENT: Development
+      <<: *service-environment
       ConnectionStrings__PaymentsDb: Host=payments-db;Port=5432;Database=payments;Username=payments;Password=payments
       ConnectionStrings__RabbitMq: amqp://orders:orders@rabbitmq:5672
-    ports:
-      - "5300:8080"
     depends_on:
       payments-db:
         condition: service_healthy
 
+  identity-db:
+    <<: *database
+    environment:
+      POSTGRES_DB: identity
+      POSTGRES_USER: identity
+      POSTGRES_PASSWORD: identity
+    ports:
+      - "127.0.0.1:5436:5432"
+    volumes:
+      - identity-db-data:/var/lib/postgresql/data
+
+  orders-db:
+    <<: *database
+    environment:
+      POSTGRES_DB: orders
+      POSTGRES_USER: orders
+      POSTGRES_PASSWORD: orders
+    ports:
+      - "127.0.0.1:5433:5432"
+    volumes:
+      - orders-db-data:/var/lib/postgresql/data
+
+  inventory-db:
+    <<: *database
+    environment:
+      POSTGRES_DB: inventory
+      POSTGRES_USER: inventory
+      POSTGRES_PASSWORD: inventory
+    ports:
+      - "127.0.0.1:5434:5432"
+    volumes:
+      - inventory-db-data:/var/lib/postgresql/data
+
+  payments-db:
+    <<: *database
+    environment:
+      POSTGRES_DB: payments
+      POSTGRES_USER: payments
+      POSTGRES_PASSWORD: payments
+    ports:
+      - "127.0.0.1:5435:5432"
+    volumes:
+      - payments-db-data:/var/lib/postgresql/data
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    # Without a fixed name the broker does not find its data after the container is created again
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: orders
+      RABBITMQ_DEFAULT_PASS: orders
+    ports:
+      - "127.0.0.1:5672:5672"
+      - "127.0.0.1:15672:15672"
+    volumes:
+      - rabbitmq-data:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 10s
+      timeout: 10s
+      retries: 10
+      start_period: 30s
+
+  # Only a cache, so nothing is saved to the disk
+  redis:
+    image: redis:8-alpine
+    command: ["redis-server", "--save", "", "--maxmemory", "64mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "127.0.0.1:6379:6379"
+
+  # Shows traces, metrics and logs. It has no login, so it must not be opened to the network
+  dashboard:
+    image: mcr.microsoft.com/dotnet/aspire-dashboard:13.6
+    environment:
+      ASPIRE_DASHBOARD_UNSECURED_ALLOW_ANONYMOUS: "true"
+    ports:
+      - "127.0.0.1:18888:18888"
+
 volumes:
-  rabbitmq-data:
+  identity-keys:
+  identity-db-data:
   orders-db-data:
   inventory-db-data:
   payments-db-data:
+  rabbitmq-data:

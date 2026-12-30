@@ -5,6 +5,7 @@ COPY global.json Directory.Build.props Directory.Packages.props .editorconfig ./
 COPY src/BuildingBlocks/Messaging.Abstractions/*.csproj src/BuildingBlocks/Messaging.Abstractions/
 COPY src/BuildingBlocks/Messaging.Contracts/*.csproj src/BuildingBlocks/Messaging.Contracts/
 COPY src/BuildingBlocks/Messaging/*.csproj src/BuildingBlocks/Messaging/
+COPY src/BuildingBlocks/ServiceDefaults/*.csproj src/BuildingBlocks/ServiceDefaults/
 COPY src/Services/Inventory/Inventory.Api/*.csproj src/Services/Inventory/Inventory.Api/
 RUN dotnet restore src/Services/Inventory/Inventory.Api/Inventory.Api.csproj
 

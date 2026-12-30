@@ -5,3 +5,7 @@ obj/
 .vscode/
 *.user
 TestResults/
+
+# Private keys never go to the repository
+keys/
+*.pem

@@ -1,33 +1,31 @@
 using System.Collections.Generic;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
 using Orders.Application.Abstractions;
 using Orders.Application.Contracts;
-using Orders.Domain.Entities;
 
 namespace Orders.Api.Controllers
 {
     [ApiController]
+    [AllowAnonymous]
     [Route("api/products")]
     public class ProductsController : ControllerBase
     {
-        private readonly IProductRepository _productRepository;
+        private readonly IProductCatalog _catalog;
 
-        public ProductsController(IProductRepository productRepository)
+        public ProductsController(IProductCatalog catalog)
         {
-            _productRepository = productRepository;
+            _catalog = catalog;
         }
 
         [HttpGet]
         public async Task<ActionResult<List<ProductResponse>>> GetAllAsync(CancellationToken cancellationToken)
         {
-            List<Product> products = await _productRepository.GetActiveAsync(cancellationToken);
-
-            return products.Select(ProductResponse.FromEntity).ToList();
+            return await _catalog.GetActiveAsync(cancellationToken);
         }
     }
 }

@@ -1,4 +1,6 @@
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
 using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
@@ -28,6 +30,8 @@ namespace Messaging.RabbitMq
         public async Task<bool> TryPublishAsync(OutboxMessage message, CancellationToken cancellationToken)
         {
             IChannel channel = await GetChannelAsync(cancellationToken);
+            using Activity? activity = MessagingTelemetry.Start(
+                "publish", ActivityKind.Producer, message.Name, message.MessageId.ToString(), message.TraceParent);
             BasicProperties properties = new BasicProperties
             {
                 MessageId = message.MessageId.ToString(),
@@ -35,6 +39,14 @@ namespace Messaging.RabbitMq
                 ContentType = "application/json",
                 DeliveryMode = DeliveryModes.Persistent
             };
+            string? traceParent = activity?.Id ?? message.TraceParent;
+            if (traceParent is not null)
+            {
+                properties.Headers = new Dictionary<string, object?>
+                {
+                    [MessagingTelemetry.TRACE_PARENT_HEADER] = traceParent
+                };
+            }
 
             using CancellationTokenSource timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeout.CancelAfter(_confirmationTimeout);
@@ -51,8 +63,10 @@ namespace Messaging.RabbitMq
 
                 return true;
             }
-            catch (PublishException)
+            catch (PublishException exception)
             {
+                activity?.SetStatus(ActivityStatusCode.Error, exception.Message);
+
                 return false;
             }
         }

@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main, part-2]
+    branches: [main]
   pull_request:
 
 permissions:
@@ -22,7 +22,7 @@ jobs:
         with:
           global-json-file: global.json
       - run: dotnet build OrderProcessing.sln
-      # The integration tests start PostgreSQL and RabbitMQ in containers
+      # The integration tests start PostgreSQL, RabbitMQ and Redis in containers
       - run: dotnet test --solution OrderProcessing.sln --no-build
 
   compose:

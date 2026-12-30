@@ -13,7 +13,6 @@ namespace Orders.Application.Validation
 
         public CreateOrderRequestValidator()
         {
-            RuleFor(request => request.CustomerId).NotEmpty();
             RuleFor(request => request.Items)
                 .Cascade(CascadeMode.Stop)
                 .NotEmpty()

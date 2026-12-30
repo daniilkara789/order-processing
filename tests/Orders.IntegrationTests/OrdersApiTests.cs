@@ -25,6 +25,8 @@ using Orders.Domain.Entities;
 using Orders.Domain.Enums;
 using Orders.Infrastructure.Persistence;
 
+using ServiceDefaults.Security;
+
 using TestSupport;
 
 using Xunit;
@@ -53,7 +55,7 @@ namespace Orders.IntegrationTests
         public OrdersApiTests(OrdersApiFactory factory)
         {
             _factory = factory;
-            _client = factory.CreateClient();
+            _client = factory.CreateClient(Guid.NewGuid(), Roles.ADMIN);
         }
 
         [Fact]
@@ -93,9 +95,9 @@ namespace Orders.IntegrationTests
 
         [Theory]
         [InlineData("{}")]
-        [InlineData("{\"customerId\":\"0197a000-0000-7000-8000-0000000000aa\",\"items\":[]}")]
-        [InlineData("{\"customerId\":\"0197a000-0000-7000-8000-0000000000aa\",\"items\":null}")]
-        [InlineData("{\"customerId\":\"0197a000-0000-7000-8000-0000000000aa\",\"items\":[null]}")]
+        [InlineData("{\"items\":[]}")]
+        [InlineData("{\"items\":null}")]
+        [InlineData("{\"items\":[null]}")]
         [InlineData("not json")]
         public async Task CreateOrder_WithInvalidBody_ReturnsBadRequest(string body)
         {
@@ -253,13 +255,13 @@ namespace Orders.IntegrationTests
         {
             CreateOrderRequest request = new CreateOrderRequest
             {
-                CustomerId = customerId,
                 Items = items
                     .Select(item => new CreateOrderItemRequest { ProductId = item.ProductId, Quantity = item.Quantity })
                     .ToList()
             };
 
-            return _client.PostAsJsonAsync(ORDERS_URL, request, TestContext.Current.CancellationToken);
+            return _factory.CreateClient(customerId, Roles.CUSTOMER)
+                .PostAsJsonAsync(ORDERS_URL, request, TestContext.Current.CancellationToken);
         }
 
         private async Task<OrderResponse> CreateOrderAsync(Guid customerId)

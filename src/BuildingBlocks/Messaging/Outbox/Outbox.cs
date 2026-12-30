@@ -1,4 +1,5 @@
 using System;
+using System.Diagnostics;
 
 using Messaging.Abstractions;
 
@@ -25,6 +26,7 @@ namespace Messaging.Outbox
                 Guid.CreateVersion7(),
                 MessageSerializer.GetName(typeof(TMessage)),
                 MessageSerializer.Serialize(message),
+                Activity.Current?.Id,
                 _timeProvider.GetUtcNow()));
         }
     }
