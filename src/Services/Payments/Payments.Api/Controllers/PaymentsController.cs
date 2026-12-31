@@ -10,6 +10,8 @@ using Microsoft.EntityFrameworkCore;
 using Payments.Api.Contracts;
 using Payments.Api.Persistence;
 
+using ServiceDefaults.Security;
+
 namespace Payments.Api.Controllers
 {
     [ApiController]
@@ -28,9 +30,11 @@ namespace Payments.Api.Controllers
         [ProducesResponseType<ProblemDetails>(StatusCodes.Status404NotFound)]
         public async Task<ActionResult<PaymentResponse>> GetByOrderIdAsync(Guid orderId, CancellationToken cancellationToken)
         {
+            bool isAdmin = User.IsInRole(Roles.ADMIN);
+            Guid userId = User.GetUserId();
             PaymentResponse? payment = await _dbContext.Payments
                 .AsNoTracking()
-                .Where(item => item.OrderId == orderId)
+                .Where(item => item.OrderId == orderId && (isAdmin || item.CustomerId == userId))
                 .Select(item => new PaymentResponse
                 {
                     OrderId = item.OrderId,

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Linq;
@@ -190,6 +191,59 @@ namespace OrderFlow.IntegrationTests
             Assert.True(stopwatch.Elapsed >= minimalTime, $"There were too few attempts, only {stopwatch.Elapsed} passed.");
         }
 
+        [Fact]
+        public async Task Trace_ContinuesThroughAllServices()
+        {
+            // The HTTP client passes the trace of the test to the gateway
+            using Activity clientActivity = new Activity("test") { ActivityTraceFlags = ActivityTraceFlags.Recorded };
+            clientActivity.Start();
+            ConcurrentQueue<string> operations = new ConcurrentQueue<string>();
+            using ActivityListener listener = new ActivityListener
+            {
+                ShouldListenTo = source => source.Name == MessagingTelemetry.SOURCE_NAME,
+                Sample = (ref ActivityCreationOptions<ActivityContext> options) => ActivitySamplingResult.AllData,
+                ActivityStopped = activity =>
+                {
+                    if (activity.TraceId == clientActivity.TraceId)
+                    {
+                        operations.Enqueue(activity.OperationName);
+                    }
+                }
+            };
+            ActivitySource.AddActivityListener(listener);
+
+            OrderResponse order = await CreateOrderAsync(_keyboardId, 1);
+            await WaitForSagaAsync(order.Id, OrderSagaState.Completed);
+
+            string[] expected = new[]
+            {
+                "publish inventory.reserve-stock",
+                "process inventory.reserve-stock",
+                "publish inventory.stock-reserved",
+                "process inventory.stock-reserved",
+                "publish payments.process-payment",
+                "process payments.process-payment",
+                "publish payments.payment-succeeded",
+                "process payments.payment-succeeded"
+            };
+            await WaitAsync(
+                () => Task.FromResult(string.Join(", ", operations)),
+                value => operations.Count >= expected.Length,
+                "Operations of the trace");
+            Assert.Equal(expected.Order(StringComparer.Ordinal), operations.Order(StringComparer.Ordinal));
+        }
+
+        [Fact]
+        public async Task CreatedOrder_HasAddressOfGateway()
+        {
+            HttpResponseMessage response = await _fixture.Customer.PostAsJsonAsync(
+                "/api/orders", CreateRequest(_keyboardId, 1), TestContext.Current.CancellationToken);
+            OrderResponse order = await ReadAsync<OrderResponse>(response);
+
+            Assert.Equal(_fixture.Customer.BaseAddress?.Authority, response.Headers.Location?.Authority);
+            await WaitForSagaAsync(order.Id, OrderSagaState.Completed);
+        }
+
         private static async Task<T> WaitAsync<T>(Func<Task<T>> read, Func<T, bool> isReady, string description)
         {
             Stopwatch stopwatch = Stopwatch.StartNew();
@@ -214,25 +268,27 @@ namespace OrderFlow.IntegrationTests
             return content ?? throw new InvalidOperationException("Response body is empty.");
         }
 
-        private async Task<OrderResponse> CreateOrderAsync(Guid productId, int quantity)
+        private static CreateOrderRequest CreateRequest(Guid productId, int quantity)
         {
-            CreateOrderRequest request = new CreateOrderRequest
+            return new CreateOrderRequest
             {
-                CustomerId = Guid.NewGuid(),
                 Items = new List<CreateOrderItemRequest>
                 {
                     new CreateOrderItemRequest { ProductId = productId, Quantity = quantity }
                 }
             };
+        }
 
-            return await ReadAsync<OrderResponse>(
-                await _fixture.Orders.PostAsJsonAsync("/api/orders", request, TestContext.Current.CancellationToken));
+        private async Task<OrderResponse> CreateOrderAsync(Guid productId, int quantity)
+        {
+            return await ReadAsync<OrderResponse>(await _fixture.Customer.PostAsJsonAsync(
+                "/api/orders", CreateRequest(productId, quantity), TestContext.Current.CancellationToken));
         }
 
         private async Task<OrderResponse> GetOrderAsync(Guid orderId)
         {
             return await ReadAsync<OrderResponse>(
-                await _fixture.Orders.GetAsync($"/api/orders/{orderId}", TestContext.Current.CancellationToken));
+                await _fixture.Customer.GetAsync($"/api/orders/{orderId}", TestContext.Current.CancellationToken));
         }
 
         /// <summary>
@@ -242,7 +298,7 @@ namespace OrderFlow.IntegrationTests
         private async Task CancelOrderAsync(Guid orderId)
         {
             HttpStatusCode status = await WaitAsync(
-                async () => (await _fixture.Orders.PostAsync(
+                async () => (await _fixture.Customer.PostAsync(
                     $"/api/orders/{orderId}/cancel", null, TestContext.Current.CancellationToken)).StatusCode,
                 code => code != HttpStatusCode.Conflict,
                 "Cancellation");
@@ -267,14 +323,14 @@ namespace OrderFlow.IntegrationTests
         private async Task<int> GetStockAsync(Guid productId)
         {
             List<StockItemResponse> stock = await ReadAsync<List<StockItemResponse>>(
-                await _fixture.Inventory.GetAsync("/api/stock", TestContext.Current.CancellationToken));
+                await _fixture.Admin.GetAsync("/api/stock", TestContext.Current.CancellationToken));
 
             return stock.Single(item => item.ProductId == productId).AvailableQuantity;
         }
 
         private async Task<PaymentResponse?> GetPaymentAsync(Guid orderId)
         {
-            HttpResponseMessage response = await _fixture.Payments.GetAsync(
+            HttpResponseMessage response = await _fixture.Customer.GetAsync(
                 $"/api/payments/{orderId}", TestContext.Current.CancellationToken);
 
             return response.StatusCode == HttpStatusCode.NotFound ? null : await ReadAsync<PaymentResponse>(response);

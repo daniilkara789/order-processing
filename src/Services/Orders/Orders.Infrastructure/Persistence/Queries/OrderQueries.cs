@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Threading;
@@ -20,13 +21,16 @@ namespace Orders.Infrastructure.Persistence.Queries
             _dbContext = dbContext;
         }
 
-        public async Task<PagedResponse<OrderSummaryResponse>> GetPageAsync(OrderListRequest request, CancellationToken cancellationToken)
+        public async Task<PagedResponse<OrderSummaryResponse>> GetPageAsync(
+            OrderListRequest request,
+            Guid? customerId,
+            CancellationToken cancellationToken)
         {
             IQueryable<Order> query = _dbContext.Orders.AsNoTracking();
 
-            if (request.CustomerId is not null)
+            if (customerId is not null)
             {
-                query = query.Where(order => order.CustomerId == request.CustomerId);
+                query = query.Where(order => order.CustomerId == customerId);
             }
 
             if (request.Status is not null)

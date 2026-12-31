@@ -69,7 +69,6 @@ namespace Orders.UnitTests
         {
             return new CreateOrderRequest
             {
-                CustomerId = Guid.NewGuid(),
                 Items = new List<CreateOrderItemRequest>(items)
             };
         }

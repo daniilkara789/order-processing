@@ -1,6 +1,8 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using System.Net;
+using System.Net.Http;
 using System.Threading.Tasks;
 
 using Inventory.Api.Domain;
@@ -12,6 +14,8 @@ using Messaging.Inbox;
 
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+
+using ServiceDefaults.Security;
 
 using TestSupport;
 
@@ -123,6 +127,35 @@ namespace OrderFlow.IntegrationTests
             IncomingMessage message = new IncomingMessage(Guid.NewGuid(), name, System.Text.Encoding.UTF8.GetBytes(body));
 
             await Assert.ThrowsAsync<UnreadableMessageException>(() => _fixture.ProcessAsync(message));
+        }
+
+        [Fact]
+        public async Task Stock_IsVisibleOnlyToAdmin()
+        {
+            string url = "/api/stock";
+
+            Assert.Equal(HttpStatusCode.Unauthorized, await _fixture.GetStatusAsync(url, null));
+            Assert.Equal(HttpStatusCode.Forbidden, await _fixture.GetStatusAsync(url, TestTokens.Create(Guid.NewGuid(), Roles.CUSTOMER)));
+            Assert.Equal(HttpStatusCode.OK, await _fixture.GetStatusAsync(url, TestTokens.Create(Guid.NewGuid(), Roles.ADMIN)));
+        }
+
+        [Fact]
+        public async Task WithoutKeysOfIdentity_NobodyIsLetIn()
+        {
+            await using ServiceFactory<Inventory.Api.Program> service = new ServiceFactory<Inventory.Api.Program>(
+                new Dictionary<string, string>
+                {
+                    [ServiceFactorySettings.AUTHORITY_KEY] = "http://localhost:1",
+                    [ServiceFactorySettings.RABBIT_MQ_KEY] = ServiceFactorySettings.UNAVAILABLE_RABBIT_MQ,
+                    [ServiceFactorySettings.APPLY_MIGRATIONS_KEY] = "false",
+                    ["ConnectionStrings:InventoryDb"] = "Host=localhost;Port=1"
+                });
+            using HttpClient client = service.CreateClient();
+            client.Authorize(TestTokens.Create(Guid.NewGuid(), Roles.ADMIN));
+
+            HttpResponseMessage response = await client.GetAsync("/api/stock", TestContext.Current.CancellationToken);
+
+            Assert.Equal(HttpStatusCode.Unauthorized, response.StatusCode);
         }
 
         private static ReserveStock CreateReserveStock(Guid orderId, params (Guid ProductId, int Quantity)[] lines)

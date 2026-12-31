@@ -6,12 +6,16 @@ using System.Threading.Tasks;
 using Inventory.Api.Contracts;
 using Inventory.Api.Persistence;
 
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.EntityFrameworkCore;
+
+using ServiceDefaults.Security;
 
 namespace Inventory.Api.Controllers
 {
     [ApiController]
+    [Authorize(Roles = Roles.ADMIN)]
     [Route("api/stock")]
     public class StockController : ControllerBase
     {

@@ -50,12 +50,14 @@ namespace Payments.Api.Handlers
             DateTimeOffset createdAt = _timeProvider.GetUtcNow();
             if (result.IsApproved)
             {
-                _dbContext.Payments.Add(Payment.CreateSucceeded(message.OrderId, message.Amount, createdAt));
+                _dbContext.Payments.Add(Payment.CreateSucceeded(
+                    message.OrderId, message.CustomerId, message.Amount, createdAt));
                 _outbox.Add(new PaymentSucceeded { OrderId = message.OrderId });
             }
             else
             {
-                _dbContext.Payments.Add(Payment.CreateDeclined(message.OrderId, message.Amount, result.DeclineReason!, createdAt));
+                _dbContext.Payments.Add(Payment.CreateDeclined(
+                    message.OrderId, message.CustomerId, message.Amount, result.DeclineReason!, createdAt));
                 _outbox.Add(new PaymentFailed { OrderId = message.OrderId, Reason = result.DeclineReason! });
             }
         }

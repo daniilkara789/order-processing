@@ -1,4 +1,5 @@
 using System;
+using System.Net;
 using System.Threading.Tasks;
 
 using Messaging.Contracts.Payments;
@@ -8,6 +9,10 @@ using Microsoft.Extensions.DependencyInjection;
 
 using Payments.Api.Domain;
 using Payments.Api.Persistence;
+
+using ServiceDefaults.Security;
+
+using TestSupport;
 
 using Xunit;
 
@@ -90,6 +95,19 @@ namespace OrderFlow.IntegrationTests
                 PaymentStatus status = (await GetPaymentAsync(orderId)).Status;
                 Assert.True(status == PaymentStatus.Refunded || status == PaymentStatus.Cancelled, $"Payment is {status}.");
             }
+        }
+
+        [Fact]
+        public async Task Payment_IsVisibleToOwnerAndAdmin()
+        {
+            ProcessPayment message = CreateProcessPayment(Guid.NewGuid(), 100m);
+            await _fixture.ProcessAsync(message);
+            string url = $"/api/payments/{message.OrderId}";
+
+            Assert.Equal(HttpStatusCode.Unauthorized, await _fixture.GetStatusAsync(url, null));
+            Assert.Equal(HttpStatusCode.OK, await _fixture.GetStatusAsync(url, TestTokens.Create(message.CustomerId, Roles.CUSTOMER)));
+            Assert.Equal(HttpStatusCode.NotFound, await _fixture.GetStatusAsync(url, TestTokens.Create(Guid.NewGuid(), Roles.CUSTOMER)));
+            Assert.Equal(HttpStatusCode.OK, await _fixture.GetStatusAsync(url, TestTokens.Create(Guid.NewGuid(), Roles.ADMIN)));
         }
 
         private static ProcessPayment CreateProcessPayment(Guid orderId, decimal amount)

@@ -7,6 +7,7 @@ namespace Messaging.Outbox
     /// </summary>
     public class OutboxMessage
     {
+        public const int TRACE_PARENT_LENGTH = 55;
         private const int MAX_RETRY_DELAY_SECONDS = 60;
 
         // Sequential, so messages are sent in the order in which they were added
@@ -14,15 +15,20 @@ namespace Messaging.Outbox
         public Guid MessageId { get; private set; }
         public string Name { get; private set; }
         public string Payload { get; private set; }
+
+        // Trace of the request that added the message, in the W3C format
+        public string? TraceParent { get; private set; }
+
         public DateTimeOffset CreatedAt { get; private set; }
         public int Attempts { get; private set; }
         public DateTimeOffset NextAttemptAt { get; private set; }
 
-        public OutboxMessage(Guid messageId, string name, string payload, DateTimeOffset createdAt)
+        public OutboxMessage(Guid messageId, string name, string payload, string? traceParent, DateTimeOffset createdAt)
         {
             MessageId = messageId;
             Name = name;
             Payload = payload;
+            TraceParent = traceParent;
             CreatedAt = createdAt;
             NextAttemptAt = createdAt;
         }

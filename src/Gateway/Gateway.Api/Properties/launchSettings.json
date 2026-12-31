@@ -1,0 +1,18 @@
+{
+  "$schema": "https://json.schemastore.org/launchsettings.json",
+  "profiles": {
+    "http": {
+      "commandName": "Project",
+      "launchBrowser": true,
+      "launchUrl": "scalar",
+      "applicationUrl": "http://localhost:5000",
+      "environmentVariables": {
+        "ASPNETCORE_ENVIRONMENT": "Development",
+        "ReverseProxy__Clusters__identity__Destinations__default__Address": "http://localhost:5400",
+        "ReverseProxy__Clusters__orders__Destinations__default__Address": "http://localhost:5100",
+        "ReverseProxy__Clusters__inventory__Destinations__default__Address": "http://localhost:5200",
+        "ReverseProxy__Clusters__payments__Destinations__default__Address": "http://localhost:5300"
+      }
+    }
+  }
+}
